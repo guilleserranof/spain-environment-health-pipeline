@@ -1,0 +1,25 @@
+environment_health:
+  target: "{{ env_var('DTC_DBT_TARGET', 'duckdb') }}"
+  outputs:
+    bigquery:
+      type: bigquery
+      method: oauth
+      project: "{{ env_var('DTC_GCP_PROJECT_ID') }}"
+      dataset: "{{ env_var('DTC_BQ_DATASET_GOLD') }}"
+      threads: 4
+      location: "{{ env_var('DTC_BQ_LOCATION', 'EU') }}"
+      job_execution_timeout_seconds: 300
+    duckdb:
+      type: duckdb
+      path: "{{ env_var('DTC_DUCKDB_PATH', './data/warehouse.duckdb') }}"
+      schema: gold
+      threads: 4
+    postgres:
+      type: postgres
+      host: "{{ env_var('DTC_POSTGRES_HOST', 'localhost') }}"
+      port: "{{ env_var('DTC_POSTGRES_PORT', '5432') | as_number }}"
+      user: "{{ env_var('DTC_POSTGRES_USER', 'postgres') }}"
+      pass: "{{ env_var('DTC_POSTGRES_PASSWORD', 'postgres') }}"
+      dbname: "{{ env_var('DTC_POSTGRES_DB', 'dtc_project') }}"
+      schema: gold
+      threads: 4

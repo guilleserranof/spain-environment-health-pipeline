@@ -1,0 +1,24 @@
+[
+  {
+    "fecha": "2025-01-06",
+    "indicativo": "3195",
+    "nombre": "MADRID RETIRO",
+    "provincia": "MADRID",
+    "tmed": "8,5",
+    "tmin": "2,1",
+    "tmax": "14,8",
+    "prec": "0,0",
+    "velmedia": "1,7"
+  },
+  {
+    "fecha": "2025-01-06",
+    "indicativo": "0000",
+    "nombre": "SEVILLA",
+    "provincia": "SEVILLA",
+    "tmed": "12,0",
+    "tmin": "5,0",
+    "tmax": "18,0",
+    "prec": "0,0",
+    "velmedia": "1,0"
+  }
+]

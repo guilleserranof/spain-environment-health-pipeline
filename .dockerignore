@@ -1,0 +1,12 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.git/
+.secrets/
+data/
+airflow/include/dbt/dbt_packages/
+airflow/include/dbt/logs/
+airflow/include/dbt/target/

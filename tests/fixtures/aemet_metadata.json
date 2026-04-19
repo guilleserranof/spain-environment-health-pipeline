@@ -1,0 +1,5 @@
+{
+  "descripcion": "exito",
+  "estado": 200,
+  "datos": "https://example.test/aemet-payload.json"
+}

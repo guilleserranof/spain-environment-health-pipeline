@@ -1,0 +1,16 @@
+apache-airflow==2.10.2
+apache-airflow-providers-google==10.22.0
+dbt-bigquery==1.9.0
+dbt-duckdb==1.9.0
+dbt-postgres==1.9.0
+duckdb==1.2.2
+certifi==2025.8.3
+google-cloud-bigquery==3.30.0
+google-cloud-storage==2.19.0
+pandas==2.1.4
+pyarrow==18.1.0
+psycopg[binary]==3.2.6
+pytest==8.3.5
+python-dotenv==1.0.1
+requests==2.32.3
+streamlit==1.44.1

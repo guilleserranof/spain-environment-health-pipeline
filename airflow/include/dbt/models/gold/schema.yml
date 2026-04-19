@@ -1,0 +1,165 @@
+version: 2
+
+models:
+  - name: silver_air_quality_daily
+    columns:
+      - name: data_date
+        tests: [not_null]
+      - name: station_id
+        tests: [not_null]
+      - name: city
+        tests:
+          - not_null
+          - dbt_utils.not_empty_string
+      - name: province
+        tests:
+          - not_null
+          - dbt_utils.not_empty_string
+      - name: pollutant
+        tests: [not_null]
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [data_date, station_id, source_system, pollutant]
+  - name: silver_aemet_daily
+    columns:
+      - name: data_date
+        tests: [not_null]
+      - name: station_id
+        tests: [not_null]
+      - name: mean_temperature_c
+        tests:
+          - dbt_utils.accepted_range:
+              min_value: -40
+              max_value: 60
+              inclusive: true
+  - name: silver_sivira_weekly
+    columns:
+      - name: week_start
+        tests: [not_null]
+      - name: geography
+        tests:
+          - not_null
+          - dbt_utils.not_empty_string
+      - name: ira_rate
+        tests:
+          - dbt_utils.accepted_range:
+              min_value: 0
+              inclusive: true
+      - name: source_sheet
+        tests:
+          - not_null
+          - dbt_utils.not_empty_string
+      - name: rate_metric_name
+        tests:
+          - not_null
+          - dbt_utils.not_empty_string
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [week_start, geography]
+  - name: dim_date
+    columns:
+      - name: date_key
+        tests: [not_null, unique]
+      - name: date_day
+        tests: [not_null, unique]
+  - name: dim_station
+    columns:
+      - name: station_key
+        tests: [not_null, unique]
+      - name: station_id
+        tests:
+          - not_null
+          - dbt_utils.not_empty_string
+      - name: source_system
+        tests:
+          - not_null
+          - dbt_utils.not_empty_string
+  - name: dim_pollutant
+    columns:
+      - name: pollutant_key
+        tests: [not_null, unique]
+      - name: pollutant_code
+        tests:
+          - not_null
+          - dbt_utils.not_empty_string
+  - name: dim_health_geography
+    columns:
+      - name: health_geography_key
+        tests: [not_null, unique]
+      - name: geography
+        tests:
+          - not_null
+          - dbt_utils.not_empty_string
+  - name: fct_environment_daily
+    columns:
+      - name: environment_daily_key
+        tests: [not_null, unique]
+      - name: date_key
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_date')
+              field: date_key
+      - name: station_key
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_station')
+              field: station_key
+      - name: pollutant_key
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_pollutant')
+              field: pollutant_key
+      - name: health_geography_key
+        tests:
+          - relationships:
+              to: ref('dim_health_geography')
+              field: health_geography_key
+      - name: daily_avg_value
+        tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              min_value: 0
+              inclusive: true
+  - name: fct_health_weekly
+    columns:
+      - name: health_weekly_key
+        tests: [not_null, unique]
+      - name: date_key
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_date')
+              field: date_key
+      - name: health_geography_key
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_health_geography')
+              field: health_geography_key
+      - name: source_sheet
+        tests:
+          - not_null
+          - dbt_utils.not_empty_string
+      - name: rate_metric_name
+        tests:
+          - not_null
+          - dbt_utils.not_empty_string
+  - name: mart_dashboard_tiles
+    columns:
+      - name: date
+        tests: [not_null]
+      - name: city
+        tests:
+          - not_null
+          - dbt_utils.not_empty_string
+      - name: station_id
+        tests:
+          - not_null
+          - dbt_utils.not_empty_string
+      - name: pollutant
+        tests:
+          - not_null
+          - dbt_utils.not_empty_string

@@ -1,0 +1,9 @@
+version: 2
+
+sources:
+  - name: bronze
+    schema: "{{ env_var('DTC_BQ_DATASET_BRONZE', 'environment_health_bronze') if target.type == 'bigquery' else 'bronze' }}"
+    tables:
+      - name: bronze_air_quality
+      - name: bronze_aemet
+      - name: bronze_sivira
