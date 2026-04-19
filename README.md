@@ -1,3 +1,8 @@
+[![CI](https://github.com/guilleserranof/spain-environment-health-pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/guilleserranof/spain-environment-health-pipeline/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/python-3.11-blue.svg)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+
+
 # Spain Urban Air Quality, Weather, and Respiratory Surveillance Pipeline
 
 End-to-end batch data engineering project which ingests Spanish urban air quality data, AEMET weather data, and ISCIII SiVIRA respiratory surveillance data; lands them in a data lake; loads them into a configurable warehouse; models them with dbt; and exposes a Streamlit dashboard. The idea is to prepare data for eventual ML predictions, being able to predict the evolution of respiratory burden over time across cities and epidemiological weeks, using environmental signals as explanatory features. To the best of our knowledge, no work has been done with a full cross between weather, air quality and historical respiratory surveillance data in Spain, so this project aims to offer the first step for better public-health initiatives or monitoring.
