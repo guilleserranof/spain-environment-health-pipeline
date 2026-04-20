@@ -112,6 +112,7 @@ def plan_pipeline(
                 "persisted_rows": 0,
                 "loaded_rows": 0,
                 "loaded_sources": [],
+                "warnings": [],
                 "errors": [],
             }
         )
@@ -168,18 +169,30 @@ def run_pipeline(
 
     for logical_date in resolved_dates:
         persisted: list[PersistResult] = []
+        warnings: list[dict[str, str]] = []
         errors: list[dict[str, str]] = []
         for source_name in shared_registry:
             try:
+                request = build_extraction_request(source_name, logical_date, mode, execution_ts=shared_execution_ts)
+                extracted = extract_partition(request, registry=shared_registry)
+
+                if source_name == "sivira" and not extracted.records:
+                    warnings.append(
+                        {
+                            "source": source_name,
+                            "message": (
+                                f"No SiVIRA rows for partition {extracted.metadata.partition_key}; "
+                                "skipping empty JSONL persistence."
+                            ),
+                        }
+                    )
+                    continue
+
                 persisted.append(
-                    extract_and_persist(
-                        source=source_name,
-                        logical_date=logical_date,
-                        mode=mode,
-                        overwrite=overwrite,
+                    persist_extract_result(
+                        extracted,
                         store=store,
-                        registry=shared_registry,
-                        execution_ts=shared_execution_ts,
+                        overwrite=overwrite,
                     )
                 )
             except Exception as exc:
@@ -196,6 +209,7 @@ def run_pipeline(
                 "planned_sources": list(shared_registry.keys()),
                 "persisted_partitions": [item.metadata.partition_key for item in persisted],
                 "dry_run": False,
+                "warnings": warnings,
                 "errors": errors,
             }
         )

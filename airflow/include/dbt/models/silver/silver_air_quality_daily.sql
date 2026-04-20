@@ -14,8 +14,14 @@ select
   coalesce(nullif(city, ''), 'unknown') as city,
   coalesce(nullif(province, ''), 'unknown') as province,
   pollutant,
-  cast(daily_avg_value as numeric) as daily_avg_value,
-  cast(daily_max_value as numeric) as daily_max_value,
+  case
+    when cast(daily_avg_value as numeric) < 0 then cast(0 as numeric)
+    else cast(daily_avg_value as numeric)
+  end as daily_avg_value,
+  case
+    when cast(daily_max_value as numeric) < 0 then cast(0 as numeric)
+    else cast(daily_max_value as numeric)
+  end as daily_max_value,
   cast(valid_measurements as {{ dbt.type_int() }}) as valid_measurements,
   station_code,
   province_code,

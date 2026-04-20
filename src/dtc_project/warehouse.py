@@ -96,10 +96,13 @@ class BigQueryWarehouse(WarehouseLoader):
 
     def load_jsonl_path(self, source: str, file_path: str) -> str:
         table_id = self.ensure_bronze_table(source)
+        columns = _bronze_columns(source, [])
+        schema = [self.bigquery.SchemaField(column, "STRING") for column in columns]
         job_config = self.bigquery.LoadJobConfig(
             source_format=self.bigquery.SourceFormat.NEWLINE_DELIMITED_JSON,
             write_disposition=self.bigquery.WriteDisposition.WRITE_APPEND,
-            autodetect=True,
+            autodetect=False,
+            schema=schema,
             ignore_unknown_values=True,
         )
         if file_path.startswith("gs://"):

@@ -26,6 +26,15 @@ class FailingExtractor(FakeExtractor):
         raise RuntimeError(f"{self.source_name} failed")
 
 
+class EmptySiviraExtractor(FakeExtractor):
+    def __init__(self) -> None:
+        super().__init__("sivira", grain="weekly")
+
+    def extract(self, request):
+        metadata = build_partition_metadata(self.source_name, request.logical_date, self.grain)
+        return ExtractResult(metadata=metadata, records=[])
+
+
 class FakeStore:
     def __init__(self) -> None:
         self.paths = set()
@@ -207,3 +216,28 @@ def test_run_pipeline_continue_on_error_collects_source_failures() -> None:
 
     assert results[0]["loaded_sources"] == ["air_quality"]
     assert results[0]["errors"] == [{"source": "aemet", "message": "aemet failed"}]
+
+
+def test_run_pipeline_skips_empty_sivira_partition_and_emits_warning() -> None:
+    registry = CountingRegistry({"sivira": EmptySiviraExtractor()})
+    store = FakeStore()
+    loader = FakeLoader()
+
+    results = run_pipeline(
+        mode="backfill",
+        start_date="2025-01-06",
+        end_date="2025-01-06",
+        store=store,
+        loader=loader,
+        registry=registry,
+    )
+
+    assert results[0]["persisted_rows"] == 0
+    assert results[0]["loaded_rows"] == 0
+    assert results[0]["persisted_partitions"] == []
+    assert results[0]["warnings"] == [
+        {
+            "source": "sivira",
+            "message": "No SiVIRA rows for partition raw/source=sivira/epi_year=2025/epi_week=02/data.jsonl; skipping empty JSONL persistence.",
+        }
+    ]

@@ -5,7 +5,24 @@ from pathlib import Path
 
 from dtc_project.extractors.aemet import parse_aemet_payload
 from dtc_project.extractors.aemet import AemetExtractor, fetch_aemet_metadata
-from dtc_project.extractors.air_quality import AirQualityExtractor, fetch_miteco_air_csv, parse_miteco_air_csv
+from dtc_project.extractors.air_quality import (
+    AirQualityExtractor,
+    build_euskadi_daily_index,
+    fetch_andalucia_air_csv,
+    fetch_asturias_gijon_air_csv,
+    fetch_barcelona_air_csv,
+    fetch_euskadi_air_zip,
+    fetch_murcia_air_daily,
+    fetch_miteco_air_csv,
+    fetch_valencia_air_station_csv,
+    parse_andalucia_air_csv,
+    parse_asturias_gijon_air_csv,
+    parse_barcelona_air_csv,
+    parse_euskadi_stations_csv,
+    parse_murcia_air_payload,
+    parse_miteco_air_csv,
+    parse_valencia_station_air_csv,
+)
 from dtc_project.extractors.sivira import (
     SiviraExtractor,
     fetch_sivira_workbook,
@@ -251,6 +268,48 @@ def test_aemet_extractor_uses_two_step_fetch(monkeypatch) -> None:
     assert len(result.records) == 2
 
 
+def test_aemet_extractor_refreshes_metadata_when_download_url_fails(monkeypatch) -> None:
+    import json
+
+    payload = json.loads((FIXTURES / "aemet_payload.json").read_text(encoding="utf-8"))
+    metadata_calls: list[date] = []
+    payload_calls: list[str] = []
+    metadata_responses = [
+        {"datos": "https://opendata.aemet.es/opendata/sh/bad-token"},
+        {"datos": "https://opendata.aemet.es/opendata/sh/good-token"},
+    ]
+
+    def fake_fetch_metadata(day: date):
+        metadata_calls.append(day)
+        return metadata_responses.pop(0)
+
+    def fake_fetch_payload(url: str):
+        payload_calls.append(url)
+        if url.endswith("bad-token"):
+            raise RuntimeError(f"AEMET request failed with HTTP 500 for {url}")
+        return payload
+
+    monkeypatch.setattr("dtc_project.extractors.aemet.fetch_aemet_metadata", fake_fetch_metadata)
+    monkeypatch.setattr("dtc_project.extractors.aemet.fetch_aemet_payload", fake_fetch_payload)
+
+    extractor = AemetExtractor()
+    request = ExtractionRequest(
+        source="aemet",
+        logical_date=date(2025, 1, 6),
+        mode="backfill",
+        execution_ts=datetime(2025, 1, 6, 10, 0, 0),
+    )
+
+    result = extractor.extract(request)
+
+    assert len(result.records) == 2
+    assert len(metadata_calls) == 2
+    assert payload_calls == [
+        "https://opendata.aemet.es/opendata/sh/bad-token",
+        "https://opendata.aemet.es/opendata/sh/good-token",
+    ]
+
+
 def test_air_quality_and_sivira_extractors_build_expected_metadata(monkeypatch) -> None:
     raw_air = (FIXTURES / "air_quality_daily_sample.csv").read_text(encoding="utf-8")
     raw_sivira = _build_sivira_workbook(
@@ -262,6 +321,13 @@ def test_air_quality_and_sivira_extractors_build_expected_metadata(monkeypatch) 
         season_value="2023-2024",
     )
     monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_miteco_air_csv", lambda _: raw_air)
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_barcelona_air_csv", lambda *_: None)
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_andalucia_air_csv", lambda *_: None)
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_euskadi_air_zip", lambda *_: None)
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_euskadi_stations_csv", lambda *_: None)
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_murcia_air_daily", lambda *_: None)
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_asturias_gijon_air_csv", lambda *_: "")
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_valencia_air_station_csv", lambda *_: None)
     monkeypatch.setattr("dtc_project.extractors.sivira.fetch_sivira_workbook", lambda _: raw_sivira)
 
     execution_ts = datetime(2025, 1, 6, 9, 0, 0)
@@ -318,13 +384,25 @@ def test_inspect_sivira_workbook_lists_sheet_headers() -> None:
 
 def test_air_quality_extractor_reuses_year_payload_within_instance(monkeypatch) -> None:
     raw_air = (FIXTURES / "air_quality_daily_sample.csv").read_text(encoding="utf-8")
-    fetch_calls: list[int] = []
+    madrid_fetch_calls: list[int] = []
+    bcn_fetch_calls: list[tuple[int, int]] = []
 
     def fake_fetch(year: int) -> str:
-        fetch_calls.append(year)
+        madrid_fetch_calls.append(year)
         return raw_air
 
+    def fake_fetch_bcn(year: int, month: int) -> str | None:
+        bcn_fetch_calls.append((year, month))
+        return None
+
     monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_miteco_air_csv", fake_fetch)
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_barcelona_air_csv", fake_fetch_bcn)
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_andalucia_air_csv", lambda *_: None)
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_euskadi_air_zip", lambda *_: None)
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_euskadi_stations_csv", lambda *_: None)
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_murcia_air_daily", lambda *_: None)
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_asturias_gijon_air_csv", lambda *_: "")
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_valencia_air_station_csv", lambda *_: None)
 
     extractor = AirQualityExtractor()
     execution_ts = datetime(2025, 1, 6, 9, 0, 0)
@@ -336,7 +414,8 @@ def test_air_quality_extractor_reuses_year_payload_within_instance(monkeypatch) 
         ExtractionRequest(source="air_quality", logical_date=date(2025, 1, 7), mode="backfill", execution_ts=execution_ts)
     )
 
-    assert fetch_calls == [2025]
+    assert madrid_fetch_calls == [2025]
+    assert bcn_fetch_calls == [(2025, 1)]
 
 
 def test_fetch_miteco_air_csv_uses_catalog_resource_for_historical_year(monkeypatch) -> None:
@@ -384,6 +463,424 @@ def test_fetch_miteco_air_csv_uses_catalog_resource_for_historical_year(monkeypa
     assert "verify" not in calls[0]
     assert "verify" not in calls[1]
     assert calls[0]["headers"]["User-Agent"] == "dtc-project/1.0"
+
+
+def test_fetch_miteco_air_csv_matches_resource_name_variants(monkeypatch) -> None:
+    class FakeResponse:
+        def __init__(self, *, json_payload=None, content: bytes = b"") -> None:
+            self._json_payload = json_payload
+            self.content = content
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self):
+            return self._json_payload
+
+    responses = [
+        FakeResponse(
+            json_payload={
+                "result": {
+                    "resources": [
+                        {
+                            "name": "Datos diarios calidad del aire 2025",
+                            "format": "CSV",
+                            "url": "https://example.com/miteco-2025.zip",
+                        }
+                    ]
+                }
+            }
+        ),
+        FakeResponse(
+            content=(
+                "provincia,municipio,estacion,magnitud,punto muestreo,anno,mes,d01\n"
+                "28,079,004,08,28079004_8_8,2025,1,12\n"
+            ).encode("utf-8")
+        ),
+    ]
+
+    def fake_get(*args, **kwargs):
+        return responses.pop(0)
+
+    monkeypatch.setattr("requests.get", fake_get)
+
+    fetched = fetch_miteco_air_csv(2025)
+
+    assert fetched is not None
+    assert "provincia,municipio" in fetched
+
+
+def test_air_quality_extractor_raises_when_year_resource_is_missing(monkeypatch) -> None:
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_miteco_air_csv", lambda _: None)
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_barcelona_air_csv", lambda *_: None)
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_andalucia_air_csv", lambda *_: None)
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_euskadi_air_zip", lambda *_: None)
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_euskadi_stations_csv", lambda *_: None)
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_murcia_air_daily", lambda *_: None)
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_asturias_gijon_air_csv", lambda *_: "")
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_valencia_air_station_csv", lambda *_: None)
+
+    extractor = AirQualityExtractor()
+    request = ExtractionRequest(
+        source="air_quality",
+        logical_date=date(2025, 1, 6),
+        mode="backfill",
+        execution_ts=datetime(2025, 1, 6, 10, 0, 0),
+    )
+
+    try:
+        extractor.extract(request)
+    except RuntimeError as exc:
+        assert "No daily air-quality resources found for 2025-01" in str(exc)
+    else:
+        raise AssertionError("Expected RuntimeError when yearly MITECO resource is missing")
+
+
+def test_parse_barcelona_air_csv_aggregates_hourly_values_to_daily(monkeypatch) -> None:
+    raw_csv = """any,mes,dia,hora,estacio,codi_contaminant,valor
+2025,1,6,1,Eixample,NO2,10
+2025,1,6,2,Eixample,NO2,14
+2025,1,6,3,Eixample,O3,20
+2025,1,7,1,Eixample,NO2,100
+"""
+
+    records = parse_barcelona_air_csv(raw_csv, date(2025, 1, 6), "2025-01-06T12:00:00")
+
+    assert len(records) == 2
+    no2 = next(item for item in records if item["pollutant"] == "NO2")
+    assert round(no2["daily_avg_value"], 3) == 12.0
+    assert no2["daily_max_value"] == 14.0
+    assert no2["valid_measurements"] == 2
+    assert no2["city"] == "Barcelona"
+    assert no2["province"] == "Barcelona"
+
+
+def test_fetch_barcelona_air_csv_selects_monthly_resource(monkeypatch) -> None:
+    class FakeResponse:
+        def __init__(self, *, json_payload=None, content: bytes = b"") -> None:
+            self._json_payload = json_payload
+            self.content = content
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self):
+            return self._json_payload
+
+    responses = [
+        FakeResponse(
+            json_payload={
+                "result": {
+                    "resources": [
+                        {
+                            "name": "2025_01_Gener_qualitat_aire_BCN.csv",
+                            "format": "CSV",
+                            "url": "https://example.com/bcn-2025-01.csv",
+                        }
+                    ]
+                }
+            }
+        ),
+        FakeResponse(
+            content=(
+                "any,mes,dia,hora,estacio,codi_contaminant,valor\n"
+                "2025,1,6,1,Eixample,NO2,10\n"
+            ).encode("utf-8")
+        ),
+    ]
+
+    def fake_get(*args, **kwargs):
+        return responses.pop(0)
+
+    monkeypatch.setattr("requests.get", fake_get)
+
+    fetched = fetch_barcelona_air_csv(2025, 1)
+
+    assert fetched is not None
+    assert "any,mes,dia" in fetched
+
+
+def test_parse_andalucia_air_csv_aggregates_hourly_values_to_daily() -> None:
+    raw_csv = """D_PROVINCIA;D_MUNICIPIO;D_ESTACION;F_FECHA;D_HORA;'PM10';'PM25';'NO2';'O3';'SO2'
+SEVILLA;SEVILLA;TORNEO;2026/01/01 00:00:00.000000000;01:00;20.0;;30.0;15.0;5.0
+SEVILLA;SEVILLA;TORNEO;2026/01/01 00:00:00.000000000;02:00;30.0;;10.0;25.0;7.0
+SEVILLA;SEVILLA;TORNEO;2026/01/02 00:00:00.000000000;01:00;99.0;;99.0;99.0;99.0
+"""
+
+    records = parse_andalucia_air_csv(raw_csv, date(2026, 1, 1), "2026-01-01T12:00:00")
+
+    assert records
+    pm10 = next(item for item in records if item["pollutant"] == "PM10")
+    assert round(pm10["daily_avg_value"], 3) == 25.0
+    assert pm10["daily_max_value"] == 30.0
+    assert pm10["valid_measurements"] == 2
+    assert pm10["city"] == "Sevilla"
+    assert pm10["province"] == "Sevilla"
+
+
+def test_fetch_andalucia_air_csv_returns_none_for_missing_daily_file(monkeypatch) -> None:
+    class FakeResponse:
+        status_code = 404
+        content = b""
+
+        def raise_for_status(self) -> None:
+            return None
+
+    monkeypatch.setattr("requests.get", lambda *args, **kwargs: FakeResponse())
+
+    fetched = fetch_andalucia_air_csv(date(2026, 1, 1), "SE")
+
+    assert fetched is None
+
+
+def test_air_quality_extractor_uses_andalucia_when_madrid_and_barcelona_missing(monkeypatch) -> None:
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_miteco_air_csv", lambda *_: None)
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_barcelona_air_csv", lambda *_: None)
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_euskadi_air_zip", lambda *_: None)
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_euskadi_stations_csv", lambda *_: None)
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_murcia_air_daily", lambda *_: None)
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_asturias_gijon_air_csv", lambda *_: "")
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_valencia_air_station_csv", lambda *_: None)
+
+    sample = "D_PROVINCIA;D_MUNICIPIO;D_ESTACION;F_FECHA;D_HORA;'PM10';'PM25';'NO2';'O3';'SO2'\nSEVILLA;SEVILLA;TORNEO;2026/01/01 00:00:00.000000000;01:00;20.0;;30.0;15.0;5.0\n"
+
+    def fake_andalucia(day: date, province_code: str, *_args):
+        if province_code == "SE":
+            return sample
+        return None
+
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_andalucia_air_csv", fake_andalucia)
+
+    result = AirQualityExtractor().extract(
+        ExtractionRequest(
+            source="air_quality",
+            logical_date=date(2026, 1, 1),
+            mode="backfill",
+            execution_ts=datetime(2026, 1, 1, 10, 0, 0),
+        )
+    )
+
+    assert result.records
+    assert any(item["city"] == "Sevilla" for item in result.records)
+
+
+def test_build_euskadi_daily_index_aggregates_hourly_rows() -> None:
+    stations_csv = "Name;Description;Province;Town;Address\nM. DIAZ HARO;;Bizkaia;Bilbao;\n"
+    stations = parse_euskadi_stations_csv(stations_csv)
+
+    euskadi_station_csv = (
+        "Date;Hour  (GMT);NO2 (ug/m3);O3 (ug/m3);PM10 (ug/m3)\n"
+        "01/01/2026;01:00;30;20;10\n"
+        "01/01/2026;02:00;10;40;20\n"
+        "02/01/2026;01:00;99;99;99\n"
+    )
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("datos_horarios/M_DIAZ_HARO.csv", euskadi_station_csv)
+
+    daily = build_euskadi_daily_index(buffer.getvalue(), stations)
+    records = daily["2026-01-01"]
+    no2 = next(item for item in records if item["pollutant"] == "NO2")
+
+    assert round(no2["daily_avg_value"], 3) == 20.0
+    assert no2["daily_max_value"] == 30.0
+    assert no2["valid_measurements"] == 2
+    assert no2["city"] == "Bilbao"
+    assert no2["province"] == "Bizkaia"
+
+
+def test_air_quality_extractor_uses_euskadi_when_other_sources_missing(monkeypatch) -> None:
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_miteco_air_csv", lambda *_: None)
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_barcelona_air_csv", lambda *_: None)
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_andalucia_air_csv", lambda *_: None)
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_murcia_air_daily", lambda *_: None)
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_asturias_gijon_air_csv", lambda *_: "")
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_valencia_air_station_csv", lambda *_: None)
+
+    stations_csv = "Name;Description;Province;Town;Address\nM. DIAZ HARO;;Bizkaia;Bilbao;\n"
+    euskadi_station_csv = "Date;Hour  (GMT);NO2 (ug/m3)\n01/01/2026;01:00;30\n"
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("datos_horarios/M_DIAZ_HARO.csv", euskadi_station_csv)
+
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_euskadi_air_zip", lambda *_: buffer.getvalue())
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_euskadi_stations_csv", lambda *_: stations_csv)
+
+    result = AirQualityExtractor().extract(
+        ExtractionRequest(
+            source="air_quality",
+            logical_date=date(2026, 1, 1),
+            mode="backfill",
+            execution_ts=datetime(2026, 1, 1, 10, 0, 0),
+        )
+    )
+
+    assert result.records
+    assert any(item["city"] == "Bilbao" for item in result.records)
+
+
+def test_parse_murcia_air_payload_aggregates_hourly_rows() -> None:
+    payload = (
+        "{fecha:'20/04/2026 00:00',O3:'56,5',NO2:'34,7',PM10:'26,37',PM25:'9,03',SO2:'4,7'}"
+        ",{fecha:'20/04/2026 01:00',O3:'55,5',NO2:'24,8',PM10:'23,78',PM25:'9,65',SO2:'4,1'}"
+    )
+
+    records = parse_murcia_air_payload(payload, date(2026, 4, 20), "2026-04-20T12:00:00", "Ronda Sur")
+
+    no2 = next(item for item in records if item["pollutant"] == "NO2")
+    assert round(no2["daily_avg_value"], 3) == 29.75
+    assert no2["daily_max_value"] == 34.7
+    assert no2["valid_measurements"] == 2
+    assert no2["city"] == "Murcia"
+
+
+def test_parse_asturias_gijon_air_csv_aggregates_hourly_rows() -> None:
+    raw_csv = (
+        '"Estación","Título","latitud","longitud","Fecha","Periodo","SO2","NO","NO2","CO","PM10","O3","PM25"\n'
+        '"1","Estación Avenida Constitución","43.52","-5.67","2026-04-16",1,1,1,9,,18,70,4\n'
+        '"1","Estación Avenida Constitución","43.52","-5.67","2026-04-16",2,3,1,5,,12,75,3\n'
+        '"1","Estación Avenida Constitución","43.52","-5.67","2026-04-17",1,9,1,50,,99,99,30\n'
+    )
+
+    records = parse_asturias_gijon_air_csv(raw_csv, date(2026, 4, 16), "2026-04-16T12:00:00")
+
+    so2 = next(item for item in records if item["pollutant"] == "SO2")
+    assert so2["daily_avg_value"] == 2.0
+    assert so2["daily_max_value"] == 3.0
+    assert so2["valid_measurements"] == 2
+    assert so2["city"] == "Gijon"
+    assert so2["province"] == "Asturias"
+
+
+def test_fetch_murcia_air_daily_returns_none_for_404(monkeypatch) -> None:
+    class FakeResponse:
+        status_code = 404
+        content = b""
+
+        def raise_for_status(self) -> None:
+            return None
+
+    monkeypatch.setattr("requests.get", lambda *args, **kwargs: FakeResponse())
+
+    fetched = fetch_murcia_air_daily(date(2026, 4, 16), "Ronda Sur")
+
+    assert fetched is None
+
+
+def test_fetch_asturias_gijon_air_csv_downloads_text(monkeypatch) -> None:
+    class FakeResponse:
+        content = b'"Estaci\xc3\xb3n","Fecha"\n"1","2026-04-16"\n'
+
+        def raise_for_status(self) -> None:
+            return None
+
+    monkeypatch.setattr("requests.get", lambda *args, **kwargs: FakeResponse())
+
+    fetched = fetch_asturias_gijon_air_csv()
+
+    assert "2026-04-16" in fetched
+
+
+def test_parse_valencia_station_air_csv_reads_daily_values() -> None:
+    raw_csv = (
+        "Fecha;PM2.5(\xb5g/m\xb3);SO2(\xb5g/m\xb3);NO2(\xb5g/m\xb3);PM10(\xb5g/m\xb3);Ozono(\xb5g/m\xb3)\n"
+        "19/04/2026;8;5;12;14;53\n"
+        "20/04/2026;10;6;13;16;57\n"
+    )
+
+    records = parse_valencia_station_air_csv(
+        raw_csv,
+        date(2026, 4, 20),
+        "2026-04-20T12:00:00",
+        station_code="1A",
+        station_name="Universidad Politecnica",
+    )
+
+    assert records
+    no2 = next(item for item in records if item["pollutant"] == "NO2")
+    assert no2["daily_avg_value"] == 13.0
+    assert no2["city"] == "Valencia"
+    assert no2["province"] == "Valencia"
+
+
+def test_fetch_valencia_air_station_csv_returns_none_for_404(monkeypatch) -> None:
+    class FakeResponse:
+        status_code = 404
+        content = b""
+
+        def raise_for_status(self) -> None:
+            return None
+
+    monkeypatch.setattr("requests.get", lambda *args, **kwargs: FakeResponse())
+
+    fetched = fetch_valencia_air_station_csv("1A")
+
+    assert fetched is None
+
+
+def test_air_quality_extractor_uses_murcia_when_other_sources_missing(monkeypatch) -> None:
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_miteco_air_csv", lambda *_: None)
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_barcelona_air_csv", lambda *_: None)
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_andalucia_air_csv", lambda *_: None)
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_euskadi_air_zip", lambda *_: None)
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_euskadi_stations_csv", lambda *_: None)
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_asturias_gijon_air_csv", lambda *_: "")
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_valencia_air_station_csv", lambda *_: None)
+
+    sample = "{fecha:'20/04/2026 00:00',O3:'56,5',NO2:'34,7',PM10:'26,37',PM25:'9,03',SO2:'4,7'}"
+
+    def fake_murcia(day: date, station_name: str, *_args):
+        if station_name == "Ronda Sur":
+            return sample
+        return None
+
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_murcia_air_daily", fake_murcia)
+
+    result = AirQualityExtractor().extract(
+        ExtractionRequest(
+            source="air_quality",
+            logical_date=date(2026, 4, 20),
+            mode="backfill",
+            execution_ts=datetime(2026, 4, 20, 10, 0, 0),
+        )
+    )
+
+    assert result.records
+    assert any(item["city"] == "Murcia" for item in result.records)
+
+
+def test_air_quality_extractor_uses_valencia_when_other_sources_missing(monkeypatch) -> None:
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_miteco_air_csv", lambda *_: None)
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_barcelona_air_csv", lambda *_: None)
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_andalucia_air_csv", lambda *_: None)
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_euskadi_air_zip", lambda *_: None)
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_euskadi_stations_csv", lambda *_: None)
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_asturias_gijon_air_csv", lambda *_: "")
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_murcia_air_daily", lambda *_: None)
+
+    sample = (
+        "Fecha;PM2.5(\xb5g/m\xb3);SO2(\xb5g/m\xb3);NO2(\xb5g/m\xb3);PM10(\xb5g/m\xb3);Ozono(\xb5g/m\xb3)\n"
+        "20/04/2026;10;6;13;16;57\n"
+    )
+
+    def fake_valencia(station_code: str, *_args):
+        if station_code == "1A":
+            return sample
+        return None
+
+    monkeypatch.setattr("dtc_project.extractors.air_quality.fetch_valencia_air_station_csv", fake_valencia)
+
+    result = AirQualityExtractor().extract(
+        ExtractionRequest(
+            source="air_quality",
+            logical_date=date(2026, 4, 20),
+            mode="backfill",
+            execution_ts=datetime(2026, 4, 20, 10, 0, 0),
+        )
+    )
+
+    assert result.records
+    assert any(item["city"] == "Valencia" for item in result.records)
 
 
 def test_fetch_aemet_metadata_requires_real_api_key(monkeypatch) -> None:

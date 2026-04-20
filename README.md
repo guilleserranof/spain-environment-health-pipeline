@@ -18,7 +18,7 @@ End-to-end batch data engineering project which ingests Spanish urban air qualit
 
 The analytical grain is daily for environmental data. SiVIRA is joined at epidemiological week level and is used as contextual signal, not as daily city-level clinical incidence. The warehouse follows a medallion layout in BigQuery (`bronze`, `silver`, `gold`) and the curated presentation layer uses a Kimball-style dimensional model.
 
-The air-quality layer is intentionally modeled around a single consistent source family: the official national MITECO daily air-quality dataset. That keeps the warehouse semantics stable across cities and years and avoids mixing incompatible municipal and national measurement pipelines inside the same analytical model.
+The air-quality layer is intentionally modeled with official municipal open-data feeds that publish historical and current updates. At the moment, the extractor supports Madrid, Barcelona, Valencia, Andalusia, Euskadi, Murcia, and Asturias (Gijón) with daily normalized output.
 
 ## Problem statement
 
@@ -35,19 +35,23 @@ The result is a reproducible dashboard that supports both executive briefing and
 
 ## Multi-city note
 
-The project supports a broader urban-air scope across major Spanish cities.
+Air quality is currently ingested from:
 
-- The air extractor pulls records for major Spanish cities from the official MITECO daily dataset.
-- The modeled air-quality source is intentionally single-system and national in scope.
-- If a given year is not yet available in the validated MITECO publication, that period is considered out of scope for the consistent air-quality layer rather than being silently replaced with a different municipal feed.
+- Madrid (`datos.madrid.es`, daily dataset with historical yearly resources plus rolling current resources)
+- Barcelona (`opendata-ajuntament.barcelona.cat`, monthly resources with historical series and current updates)
+- Andalusia SIVA (`juntadeandalucia.es`, daily province files with historical directories 2021+ and current-year updates; covers cities such as Sevilla, Málaga, Granada, Córdoba, Cádiz, Almería, Huelva and Jaén)
+- Euskadi Open Data (`opendata.euskadi.eus`, yearly historical hourly files updated in current year; includes Bilbao, Donostia/San Sebastián, Vitoria-Gasteiz and additional Basque municipalities)
+- Valencia Open Data (`mapas.valencia.es` / `opendata.vlci.valencia.es`, station daily series with long historical depth and current updates)
+- Murcia SINQLAIR (`sinqlair.carm.es`, official station data endpoint with daily hourly series and historical queries by date/station)
+- Asturias (Gijón Open Data) (`opendata.gijon.es`, current-year validated hourly station feed)
 
-At the moment this means:
+Both feeds are normalized to the same daily bronze schema (`station_id`, `pollutant`, `daily_avg_value`, `daily_max_value`, `valid_measurements`) before dbt transformations. Cities are only added when we can verify both conditions in the official source: historical depth and active updates.
 
-- major-city air-quality coverage depends on the availability of the national validated files
-- AEMET remains national
-- SiVIRA remains a national weekly contextual signal
+At the moment:
 
-This trade-off is deliberate. The project prefers analytical consistency over wider but incompatible short-term coverage.
+- air-quality scope: Madrid + Barcelona + Valencia + major Andalusian cities + Euskadi + Murcia + Asturias (Gijón)
+- AEMET scope: national
+- SiVIRA scope: national weekly contextual signal
 
 ## SiVIRA note
 
@@ -463,8 +467,8 @@ The core package is designed for red-green TDD:
   check that `DTC_AEMET_API_KEY` in `.env` is a real key and not `replace-me`
 - `429 Too Many Requests` from AEMET:
   the extractor retries with exponential backoff (and honors `Retry-After` when present). If the limit persists, rerun later or shorten the backfill window; error messages are sanitized and do not include the API key.
-- TLS errors when querying MITECO:
-  the Docker image already installs the official FNMT intermediate used by `catalogo.datosabiertos.miteco.gob.es` and points Requests at the system CA bundle, because the server does not currently present a complete certificate chain. This fix is validated in the Docker workflow used by this repository. If you run the extractor outside that image and still need a custom trust store, set `DTC_MITECO_CA_BUNDLE`; only as a last resort use `DTC_MITECO_ALLOW_INSECURE_TLS=true`
+- TLS errors when querying air-quality portals:
+  if you run outside Docker and your host trust store is incomplete, set `DTC_MITECO_CA_BUNDLE`; only as a last resort use `DTC_MITECO_ALLOW_INSECURE_TLS=true`
 - SiVIRA workbook shape changes:
   run `docker compose run --rm app inspect-sivira --date 2025-01-06`
 - Docker permission issues writing local lake or dbt artifacts:
@@ -474,7 +478,7 @@ The core package is designed for red-green TDD:
 
 ## Important notes
 
-- Air-quality extraction is intentionally modeled as backfill from yearly national validated resources and normalized downstream to daily marts.
+- Air-quality extraction is normalized from official municipal feeds currently validated for Madrid, Barcelona, Valencia, Andalusia, Euskadi, Murcia, and Asturias (Gijón).
 - AEMET extraction requires a valid OpenData API key.
 - SiVIRA is weekly and should be interpreted as epidemiological context.
 - The source extractors are modular so the project can later evolve toward feature engineering or ML prediction workflows.

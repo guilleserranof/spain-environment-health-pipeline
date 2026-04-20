@@ -115,7 +115,17 @@ class AemetExtractor:
     def extract(self, request: ExtractionRequest) -> ExtractResult:
         metadata = fetch_aemet_metadata(request.logical_date)
         download_url = metadata["datos"]
-        payload = fetch_aemet_payload(download_url)
+        try:
+            payload = fetch_aemet_payload(download_url)
+        except RuntimeError as exc:
+            # AEMET temporary signed links under /opendata/sh/ can intermittently
+            # fail even when metadata lookup succeeds. Refresh metadata once to get
+            # a new download URL before giving up.
+            if "/opendata/sh/" not in str(exc):
+                raise
+            refreshed_metadata = fetch_aemet_metadata(request.logical_date)
+            refreshed_download_url = refreshed_metadata["datos"]
+            payload = fetch_aemet_payload(refreshed_download_url)
         records = parse_aemet_payload(payload, request.logical_date, request.execution_ts.isoformat())
         partition = build_partition_metadata(self.source_name, request.logical_date, self.grain)
         return ExtractResult(metadata=partition, records=records)
